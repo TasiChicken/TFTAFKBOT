@@ -5,6 +5,9 @@ import winHelper
 from time import sleep
 import base64
 
+#QUEUE_ID = 1090
+QUEUE_ID = 1090
+
 # Filter out the InsecureRequestWarning
 warnings.filterwarnings("ignore", category=InsecureRequestWarning)
 
@@ -46,8 +49,7 @@ class LCUAPI():
             # Create TFT lobby
             print('Creating lobby')
             # TODO
-            #self.Api.send_request(method=LocalhostAPI.POST, cmd="/lol-lobby/v2/lobby", json={"queueId": 6110})
-            self.Api.send_request(method=LocalhostAPI.POST, cmd="/lol-lobby/v2/lobby", json={"queueId": 1090})
+            self.Api.send_request(method=LocalhostAPI.POST, cmd="/lol-lobby/v2/lobby", json={"queueId": QUEUE_ID})
             sleep(1)
 
             # Check if is in a lobby
@@ -114,3 +116,18 @@ class LCUAPI():
         print("kill game window")
         winHelper.killTask(winHelper.GAME_EXE)
         winHelper.hide_window_for_sec(winHelper.CLIENT_WINDOW, 3)
+
+if __name__ == "__main__":
+    pt = winHelper.getPortAndToken()
+    lcuAPI = LCUAPI(port=pt[0], token=pt[1])
+    while True:
+        state = lcuAPI.Api.send_request(method=LocalhostAPI.GET, cmd="/lol-lobby/v2/lobby/matchmaking/search-state").json()['searchState']
+        if state == 'Found':
+            lcuAPI.Api.send_request(method=LocalhostAPI.POST, cmd="/lol-matchmaking/v1/ready-check/accept")
+            while True :
+                state = lcuAPI.Api.send_request(method=LocalhostAPI.GET, cmd="/lol-lobby/v2/lobby/matchmaking/search-state").json()['searchState']
+                if state == 'Invalid':
+                    print('Matched')
+                    quit()
+                elif state == 'Searching':
+                    break
