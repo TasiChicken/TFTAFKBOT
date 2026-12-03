@@ -9,8 +9,8 @@ from pycaw.pycaw import AudioUtilities, ISimpleAudioVolume
 RIOT_PATH = r'C:\Riot Games\Riot Client\RiotClientServices.exe'
 CLIENT_WINDOW = 'League of Legends'
 CLIENT_EXE = 'LeagueClient.exe'
-GAME_WINDOW = 'League of Legends (TM) Client'
-GAME_EXE = 'League of Legends.exe'
+GAME_WINDOW = 'TFT'
+GAME_EXE = 'TFTClient-Win64-Shipping.exe'
 RENDER_EXE = 'LeagueClientUxRender.exe'
 
 def killTask(exe):
@@ -22,7 +22,7 @@ def lanuchClient():
 
     # Open League of Legends client
     print('lauching client')
-    subprocess.Popen(f'"{RIOT_PATH}" --launch-product=league_of_legends --launch-patchline=live', shell=True)
+    subprocess.Popen(f'"{RIOT_PATH}" --launch-product=league_of_legends --launch-patchline=live --allow-direct-launch', shell=True)
     print('Waiting 60 sec for client lanuched completely')
     hide_window_for_sec(CLIENT_WINDOW, 60)
 

@@ -43,7 +43,7 @@ def main():
             while True:
                 lcuAPI.exit_match()
                 
-                lcuAPI.create_lobby()
+                lcuAPI.create_lobby(QUEUE_ID)
                 lcuAPI.join_queue()
                 lcuAPI.accept_match()
                 
@@ -62,7 +62,7 @@ def main():
             write_error_log(traceback.format_exc())
             winHelper.lanuchClient()
 
-def print_queue_id():
+def get_queue_id():
     pt = winHelper.getPortAndToken()
     lcuAPI = LCUAPI(port=pt[0], token=pt[1])
     try:
@@ -80,9 +80,13 @@ def print_queue_id():
     if queue_id is None:
         print("There are no queueId in response")
     else:
-        print(f"queueId = {queue_id}")
+        print(f"queueId = {queue_id}")    
+        return queue_id
+    
+    return None
 
-
+QUEUE_ID = 1090
+#QUEUE_ID = 6110
 if __name__ == "__main__":
-    #print_queue_id()
+    #QUEUE_ID = get_queue_id()
     main()
