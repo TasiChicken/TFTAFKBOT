@@ -1,3 +1,4 @@
-requests
+numpy
+Pillow
+psutil
 pywin32
-pycaw
