@@ -10,7 +10,7 @@ py -3 controller.py run
 ```
 preview 和 run 擇一執行。preview 不送出任何輸入，也不會自動啟動或重啟客戶端。視窗置於前景，內容區需為 1920×1080；尺寸不符時會在記錄中提示並暫停辨識。停止時按住 F12 約一秒。
 
-也可以用 `dev.bat` 自動建立 .venv 並執行：`dev`（離線測試）、`dev preview`、`dev run`、`dev inspect 截圖.png`、`dev shell`。
+也可以直接執行 `run.bat`：第一次會建立 .venv，之後每次啟用 .venv、安裝 requirements，再執行 `controller.py run`。離線測試：`.venv\Scripts\python -m unittest discover -s tests -t .`。
 
 screen_refs 內必須有 normal、queue、accept、board、surrender 範本；若有 leave 也必須有 result。confirm（投降確認視窗的 ✓ 按鈕）與 again（結算頁的「再來一場」按鈕）為選用；有 again 時，結算頁會自動點再來一場並回到大廳重新排隊。
 
