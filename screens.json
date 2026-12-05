@@ -1,0 +1,59 @@
+﻿{
+  "window_title": "TFT",
+  "process_exe": "C:/Riot Games/Teamfight Tactics/Live/TFT/Binaries/Win64/TFTClient-Win64-Shipping.exe",
+  "launch": "\"C:\\Riot Games\\Riot Client\\RiotClientServices.exe\" --launch-product=teamfighttactics --launch-patchline=live --allow-direct-launch",
+  "templates": "screen_refs",
+  "slot_centers": [
+    [
+      644,
+      985
+    ],
+    [
+      846,
+      985
+    ],
+    [
+      1048,
+      985
+    ],
+    [
+      1250,
+      985
+    ],
+    [
+      1452,
+      985
+    ]
+  ],
+  "available_offset": [
+    69,
+    74
+  ],
+  "available_rgb": [
+    50,
+    210,
+    120
+  ],
+  "color_tolerance": 15,
+  "walk_rect": [
+    650,
+    330,
+    1230,
+    610
+  ],
+  "buy_interval": 2.0,
+  "move_interval": 3.0,
+  "hang_seconds": 60,
+  "startup_seconds": 60,
+  "restart_limit_per_10min": 2,
+  "shop_detector": "price_icon",
+  "surrender_after_minutes": 11,
+  "key_interval": [
+    5,
+    15
+  ],
+  "key_weights": {
+    "d": 1,
+    "f": 5
+  }
+}
