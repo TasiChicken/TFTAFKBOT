@@ -13,7 +13,7 @@ import numpy as np
 import psutil
 import win32gui
 import win32process
-from PIL import ImageGrab
+from PIL import Image,ImageGrab
 
 from match_clock import MatchClock
 from vision import available,matches,phase,select_slot
@@ -22,6 +22,55 @@ BASE=Path(__file__).resolve().parent
 USER=ctypes.windll.user32
 CLICK_SETTLE=.08  # seconds between moving the cursor and pressing
 CLICK_HOLD=.08    # seconds the button stays down
+CLICK_RETRY=4     # seconds before clicking the same UI button again
+DEBUG=BASE/"debug"
+DEBUG_KEEP=30     # newest screenshots kept in debug/
+
+def save_debug(rgb,tag="waiting"):
+    """Save what the bot sees (tag: waiting = unrecognised, stuck = watchdog restart)."""
+    DEBUG.mkdir(exist_ok=True)
+    path=DEBUG/time.strftime(f"{tag}-%Y%m%d-%H%M%S.png")
+    Image.fromarray(rgb).save(path)
+    for old in sorted(DEBUG.glob(f"{tag}-*.png"))[:-DEBUG_KEEP]:
+        old.unlink(missing_ok=True)
+    logging.info("Screen saved to %s",path)
+    return path
+
+def stuck_progress(stage,last_real,clock):
+    """True when the watchdog timer should restart from now.
+    A match (board seen, until lobby) never counts as stuck; flicker between one
+    screen and "waiting" (hover effects, missed clicks) is not progress."""
+    if stage=="board" or clock.started is not None:
+        return True
+    return stage!="waiting" and stage!=last_real
+
+def game_processes(proc):
+    """The game process plus its launcher parents installed in the same game folder
+    (TFTClient.exe in Live\\ starts Live\\TFT\\Binaries\\Win64\\TFTClient-Win64-Shipping.exe)."""
+    found=[proc]
+    try:
+        game_dir=Path(proc.exe()).parent
+        parent=proc.parent()
+        while parent is not None and game_dir.is_relative_to(Path(parent.exe()).parent):
+            found.append(parent)
+            parent=parent.parent()
+    except (psutil.Error,OSError):
+        pass
+    return found
+
+def stop_client(proc):
+    """Close the game (terminate, then kill what is left) so the launch logic starts it again."""
+    targets=game_processes(proc)
+    for p in targets:
+        try: p.terminate()
+        except psutil.Error: pass
+    _,alive=psutil.wait_procs(targets,timeout=10)
+    for p in alive:
+        logging.warning("PID %s ignored terminate; killing it",p.pid)
+        try: p.kill()
+        except psutil.Error as e: logging.warning("Could not kill PID %s: %s",p.pid,e)
+    psutil.wait_procs(alive,timeout=10)
+    logging.info("Client closed (PIDs %s)",", ".join(str(p.pid) for p in targets))
 
 def same_exe(proc,c):
     try:
@@ -61,8 +110,29 @@ def find(c):
         raise RuntimeError("Multiple matching windows; close the duplicate.")
     return hits[0] if hits else (None,None)
 
+def same_process(a,b):
+    try:
+        return win32process.GetWindowThreadProcessId(a)[1]==win32process.GetWindowThreadProcessId(b)[1]
+    except Exception:
+        return False
+
+def has_focus(h):
+    # A popup of the game itself (same process) in front still counts as focused.
+    fg=win32gui.GetForegroundWindow()
+    return fg==h or (bool(fg) and same_process(fg,h))
+
+def describe_foreground():
+    """Title and exe of the window in front, to explain lost focus in the log."""
+    fg=win32gui.GetForegroundWindow()
+    if not fg: return "none (desktop locked or switching)"
+    try:
+        exe=Path(psutil.Process(win32process.GetWindowThreadProcessId(fg)[1]).exe()).name
+    except (psutil.Error,OSError):
+        exe="?"
+    return f"{win32gui.GetWindowText(fg)!r} [{exe}]"
+
 def bounds(h):
-    if win32gui.GetForegroundWindow()!=h or win32gui.IsIconic(h):
+    if not has_focus(h) or win32gui.IsIconic(h):
         return None
     _,_,w,height=win32gui.GetClientRect(h)
     if w<=0 or height<=0: return None
@@ -126,7 +196,12 @@ def loop(c,refs,live):
     prev=None
     blocked=set()
     clicked=None
+    clicked_at=0
     unknown_since=None
+    parked=False      # cursor moved off the UI during this "waiting" spell
+    stuck_since=None  # watchdog: when the bot last made progress
+    last_real=None    # watchdog: last screen other than "waiting"
+    next_shot=0       # next time a long "waiting" may save a debug screenshot
     next_buy=next_move=0
     next_key=None  # set after the first walk of a match
     status=None
@@ -135,7 +210,7 @@ def loop(c,refs,live):
         now=time.monotonic()
         h,proc=find(c)
         if h!=last_handle:
-            prev=clicked=unknown_since=hung_since=None
+            prev=clicked=unknown_since=hung_since=stuck_since=last_real=None
             blocked.clear()
             last_handle=h
         if not h:
@@ -176,18 +251,7 @@ def loop(c,refs,live):
                 if live and c["launch"]:
                     if not USER.IsHungAppWindow(h): continue
                     logging.warning("Restarting unresponsive client PID %s",proc.pid)
-                    try:
-                        proc.terminate()
-                        proc.wait(timeout=10)
-                    except psutil.TimeoutExpired:
-                        logging.warning("Client ignored terminate; killing PID %s",proc.pid)
-                        try:
-                            proc.kill()
-                            proc.wait(timeout=10)
-                        except psutil.Error as e:
-                            logging.warning("Could not kill client: %s",e)
-                    except psutil.Error as e:
-                        logging.warning("Could not terminate client: %s",e)
+                    stop_client(proc)
                 else:
                     logging.warning("Preview: unresponsive client.")
                 hung_since=None
@@ -197,8 +261,9 @@ def loop(c,refs,live):
         box=bounds(h)
         if not box:
             prev=None
+            stuck_since=None  # the bot can't act while another window is in front: pause the watchdog
             if status!="focus":
-                logging.info("Focus the test client to continue.")
+                logging.info("Focus the test client to continue. In front: %s",describe_foreground())
                 status="focus"
             time.sleep(.3)
             continue
@@ -212,6 +277,22 @@ def loop(c,refs,live):
             continue
         rgb=np.asarray(ImageGrab.grab(bbox=box,all_screens=True).convert("RGB"))
         stage=phase(rgb,refs)
+        # Watchdog: outside a match, no new screen for stuck_minutes -> screenshot, log, restart.
+        if stuck_since is None or stuck_progress(stage,last_real,clock):
+            stuck_since=now
+            if stage!="waiting": last_real=stage
+        elif c["stuck_minutes"] and now-stuck_since>=c["stuck_minutes"]*60:
+            logging.warning("No progress for %d min (screen %s, last recognised %s).",
+                            c["stuck_minutes"],stage,last_real)
+            save_debug(rgb,"stuck")
+            if live and c["launch"]:
+                logging.warning("Restarting the client.")
+                stop_client(proc)
+            else:
+                logging.warning("Not restarting: %s.","preview mode" if not live else "launch is empty")
+            stuck_since=last_real=prev=clicked=None
+            time.sleep(1)
+            continue
         if stage!=status:
             logging.info("Screen: %s",stage)
             status=stage
@@ -239,9 +320,19 @@ def loop(c,refs,live):
         if stage in ("waiting","settings","confirm"):
             unknown_since=unknown_since or now
             if now-unknown_since>4: clicked=None
+            if stage=="waiting":
+                if live and not parked and now-unknown_since>3:
+                    # A hover highlight or tooltip under a resting cursor can hide the markers.
+                    x,y,r,b=c["walk_rect"]
+                    if bounds(h)==box: USER.SetCursorPos(int(box[0]+(x+r)//2),int(box[1]+(y+b)//2))
+                    parked=True
+                if now-unknown_since>10 and now>=next_shot:
+                    save_debug(rgb)
+                    next_shot=now+60
             time.sleep(.3)
             continue
         unknown_since=None
+        parked=False
         point=None
         slot=None
         right=False
@@ -267,7 +358,8 @@ def loop(c,refs,live):
                 x,y,r,b=c["walk_rect"]
                 point=(random.randint(x,r),random.randint(y,b))
                 right=True
-        elif clicked!=stage:
+        elif clicked!=stage or now-clicked_at>=CLICK_RETRY:
+            # Same screen still showing a while after the click: the game missed it, click again.
             blocked.clear()
             patch,(x,y),_=refs[stage]
             point=(x+patch.shape[1]//2,y+patch.shape[0]//2)
@@ -280,7 +372,9 @@ def loop(c,refs,live):
             elif slot is not None:
                 blocked.add(slot)
                 next_buy=now+c["buy_interval"]
-            else: clicked=stage
+            else:
+                clicked=stage
+                clicked_at=now
         time.sleep(.25)
 
 def main():
@@ -302,7 +396,10 @@ def main():
         p.error("launch must be a Windows command line or an array of arguments")
     c["launch_cwd"]=str((cfg.parent/c.get("launch_cwd",".")).resolve())
     folder=cfg.parent/c["templates"]
-    c.setdefault("surrender_after_minutes",11)
+    c.setdefault("surrender_after_minutes",10)
+    c.setdefault("stuck_minutes",10)
+    if not (c["stuck_minutes"]==0 or c["stuck_minutes"]>=3):
+        p.error("stuck_minutes must be 0 (off) or at least 3")
     if not 10 <= c["surrender_after_minutes"]:
         p.error("surrender_after_minutes must be at least 10")
     refs=load_refs(folder)

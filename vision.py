@@ -3,7 +3,8 @@ import numpy as np
 
 EXACT_DIFF=8    # mean per-channel difference that always counts as a match
 SHAPE_NCC=.9    # correlation needed when the colours drift (animated glow, hover)
-SHAPE_DIFF=30   # ...but colours may not drift further than this
+SHAPE_DIFF=60   # ...but colours may not drift further than this
+                # (the "購買經驗值" board marker greys out below 4 gold; dialogs dim the screen)
 
 def ncc(a,b):
     """Normalised cross-correlation of the grey images: ignores brightness shifts."""

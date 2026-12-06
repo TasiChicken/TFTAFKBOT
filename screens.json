@@ -47,7 +47,8 @@
   "startup_seconds": 60,
   "restart_limit_per_10min": 2,
   "shop_detector": "price_icon",
-  "surrender_after_minutes": 11,
+  "surrender_after_minutes": 10,
+  "stuck_minutes": 10,
   "key_interval": [
     5,
     15

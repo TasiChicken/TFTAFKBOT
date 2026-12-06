@@ -122,8 +122,66 @@ class TemplateConfigTest(unittest.TestCase):
         self.assertEqual(hwnd, 42)
         self.assertEqual(proc.pid, os.getpid())
 
-    def test_surrender_minutes_is_11(self):
-        self.assertEqual(CONFIG["surrender_after_minutes"], 11)
+    def test_game_popup_in_front_counts_as_focus(self):
+        from unittest import mock
+        import controller
+        pids = {1: 500, 2: 500, 3: 900}  # 1 = game window, 2 = game popup, 3 = other app
+        with mock.patch.object(controller.win32process, "GetWindowThreadProcessId", lambda h: (0, pids[h])):
+            for fg, expected in ((1, True), (2, True), (3, False), (0, False)):
+                with mock.patch.object(controller.win32gui, "GetForegroundWindow", lambda: fg):
+                    self.assertEqual(controller.has_focus(1), expected, fg)
+
+    def test_debug_screenshots_are_capped(self):
+        import tempfile
+        from unittest import mock
+        import controller
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "debug"
+            folder.mkdir()
+            for i in range(5):
+                (folder / f"waiting-2026010{i}-000000.png").write_bytes(b"x")
+            with mock.patch.object(controller, "DEBUG", folder), mock.patch.object(controller, "DEBUG_KEEP", 3):
+                controller.save_debug(np.zeros((10, 10, 3), dtype=np.uint8))
+            self.assertEqual(len(list(folder.glob("waiting-*.png"))), 3)
+
+    def test_surrender_and_stuck_minutes(self):
+        self.assertEqual(CONFIG["surrender_after_minutes"], 10)
+        self.assertEqual(CONFIG["stuck_minutes"], 10)
+
+    def test_watchdog_progress_rules(self):
+        import controller
+        clock = MatchClock(10)
+        p = controller.stuck_progress
+        self.assertTrue(p("home", None, clock))         # first real screen
+        self.assertTrue(p("mode", "home", clock))       # moved on
+        self.assertFalse(p("home", "home", clock))      # same screen again
+        self.assertFalse(p("waiting", "home", clock))   # flicker / unknown
+        self.assertTrue(p("board", "queue", clock))     # in a match
+        clock.decide("board", 0)
+        self.assertTrue(p("waiting", "board", clock))   # still in the match
+        self.assertTrue(p("leave", "board", clock))
+        clock.decide("again", 700)                      # back out: watchdog active again
+        self.assertFalse(p("again", "again", clock))
+
+    def test_restart_closes_game_and_its_launcher_only(self):
+        from unittest import mock
+        import controller
+
+        def fake(exe, parent=None):
+            p = mock.Mock()
+            p.exe.return_value = exe
+            p.parent.return_value = parent
+            return p
+        riot = fake(r"C:\Riot Games\Riot Client\RiotClientServices.exe")
+        launcher = fake(r"C:\Riot Games\Teamfight Tactics\Live\TFTClient.exe", riot)
+        game = fake(r"C:\Riot Games\Teamfight Tactics\Live\TFT\Binaries\Win64\TFTClient-Win64-Shipping.exe", launcher)
+        self.assertEqual(controller.game_processes(game), [game, launcher])
+
+        with mock.patch.object(controller.psutil, "wait_procs", return_value=([], [])):
+            controller.stop_client(game)
+        game.terminate.assert_called_once()
+        launcher.terminate.assert_called_once()
+        riot.terminate.assert_not_called()
 
 
 class PhaseTest(unittest.TestCase):
@@ -166,6 +224,13 @@ class PhaseTest(unittest.TestCase):
         rgb[y:y + h, x:x + w] += glow.astype("int16")
         rgb = np.clip(rgb, 0, 255).astype(np.uint8)
         self.assertEqual(phase(rgb, REFS), "queue")
+
+    def test_greyed_buy_xp_still_board(self):
+        # "購買經驗值" greys out when gold < 4; the text shape is unchanged.
+        rgb = frame("board").astype("float32")
+        patch, (x, y), _ = REFS["board"]
+        rgb[y:y + patch.shape[0], x:x + patch.shape[1]] *= 0.55
+        self.assertEqual(phase(rgb.astype(np.uint8), REFS), "board")
 
     def test_other_template_content_does_not_match(self):
         # Paste each template where another one is expected: must never match.
