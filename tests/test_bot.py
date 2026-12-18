@@ -163,6 +163,13 @@ class TemplateConfigTest(unittest.TestCase):
         clock.decide("again", 700)                      # back out: watchdog active again
         self.assertFalse(p("again", "again", clock))
 
+    def test_watchdog_never_restarts_a_possible_match(self):
+        import controller
+        for last in ("home", "mode", "queue", "again"):
+            self.assertTrue(controller.may_restart(last), last)
+        for last in (None, "accept", "board", "leave", "settings"):
+            self.assertFalse(controller.may_restart(last), last)
+
     def test_restart_closes_game_and_its_launcher_only(self):
         from unittest import mock
         import controller
@@ -252,6 +259,23 @@ class PhaseTest(unittest.TestCase):
             rgb[y + 6:y + 6 + patch.shape[0], x + 9:x + 9 + patch.shape[1]] = patch.astype(np.uint8)
             with self.subTest(name=name):
                 self.assertFalse(matches(rgb, REFS[name]))
+
+
+class RealHudTest(unittest.TestCase):
+    """Real pixels from the current game HUD (tests/fixtures/hud_board.png, cut at 250,900).
+    If a patch moves the HUD again, these fail before a live run does."""
+
+    def setUp(self):
+        from PIL import Image
+        hud = np.asarray(Image.open(ROOT / "tests" / "fixtures" / "hud_board.png").convert("RGB"))
+        self.rgb = frame()
+        self.rgb[900:900 + hud.shape[0], 250:250 + hud.shape[1]] = hud
+
+    def test_board_recognised(self):
+        self.assertEqual(phase(self.rgb, REFS), "board")
+
+    def test_all_five_shop_slots_found(self):
+        self.assertEqual(available(self.rgb, CONFIG), {0, 1, 2, 3, 4})
 
 
 class ShopTest(unittest.TestCase):

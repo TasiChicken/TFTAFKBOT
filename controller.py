@@ -44,6 +44,13 @@ def stuck_progress(stage,last_real,clock):
         return True
     return stage!="waiting" and stage!=last_real
 
+RESTARTABLE=("home","mode","queue","again")  # lobby screens the bot drives itself
+
+def may_restart(last_real):
+    """Restart only when stuck in the lobby. After "accept" (or with nothing recognised yet)
+    a long "waiting" is most likely a match the bot fails to recognise: never kill that."""
+    return last_real in RESTARTABLE
+
 def game_processes(proc):
     """The game process plus its launcher parents installed in the same game folder
     (TFTClient.exe in Live\\ starts Live\\TFT\\Binaries\\Win64\\TFTClient-Win64-Shipping.exe)."""
@@ -285,7 +292,10 @@ def loop(c,refs,live):
             logging.warning("No progress for %d min (screen %s, last recognised %s).",
                             c["stuck_minutes"],stage,last_real)
             save_debug(rgb,"stuck")
-            if live and c["launch"]:
+            if not may_restart(last_real):
+                logging.warning("Not restarting: probably inside a match the bot does not recognise "
+                                "(templates may be outdated). Check the screenshot.")
+            elif live and c["launch"]:
                 logging.warning("Restarting the client.")
                 stop_client(proc)
             else:
