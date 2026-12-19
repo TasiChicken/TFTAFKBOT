@@ -278,6 +278,21 @@ class RealHudTest(unittest.TestCase):
         self.assertEqual(available(self.rgb, CONFIG), {0, 1, 2, 3, 4})
 
 
+class RealSurrenderTest(unittest.TestCase):
+    """Real pixels of the current settings menu (fixture cut at 500,130). The window grew in a
+    patch: title moved up and the surrender button down 60 px, so Esc led nowhere."""
+
+    def setUp(self):
+        from PIL import Image
+        menu = np.asarray(Image.open(ROOT / "tests" / "fixtures" / "settings_menu.png").convert("RGB"))
+        self.rgb = frame()
+        self.rgb[130:130 + menu.shape[0], 500:500 + menu.shape[1]] = menu
+
+    def test_settings_and_surrender_found(self):
+        self.assertEqual(phase(self.rgb, REFS), "settings")
+        self.assertTrue(matches(self.rgb, REFS["surrender"]))
+
+
 class ShopTest(unittest.TestCase):
     def test_price_icon_detection(self):
         rgb = frame("board")
@@ -370,11 +385,13 @@ class MatchClockTest(unittest.TestCase):
         c.sent("confirm", t + 3)
         self.assertEqual(c.decide("confirm", t + 4), "hold")
 
-    def test_confirm_ignored_without_own_surrender(self):
+    def test_manual_surrender_confirmed_only_after_timer(self):
         c = self.clock
         c.decide("board", 0)
-        self.assertIsNone(c.decide("confirm", 100))           # before the timer: no action
-        self.assertNotEqual(c.decide("confirm", self.delay), "confirm")  # never sent surrender
+        self.assertIsNone(c.decide("confirm", 100))                # early: leave the dialog alone
+        self.assertEqual(c.decide("confirm", self.delay), "confirm")  # user pressed surrender in time
+        c.sent("confirm", self.delay)
+        self.assertEqual(c.decide("confirm", self.delay + 1), "hold")  # only once
 
     def test_play_again_resets(self):
         c = self.clock

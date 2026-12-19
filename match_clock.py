@@ -23,6 +23,9 @@ class MatchClock:
             return "hold"
         if self.started is None or now - self.started < self.delay:
             return None
+        if stage == "confirm" and not self.confirmed:
+            # Past surrender time: confirm whoever pressed surrender (the bot or the user).
+            return "confirm"
         if self.submitted:
             if stage == "confirm" and not self.confirmed:
                 return "confirm"

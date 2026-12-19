@@ -24,7 +24,7 @@ surrender_after_minutes 預設 10，最小 10。由第一次穩定辨識到棋�
 ```
 py -3 calibrate.py confirm.png screen_refs LEFT TOP RIGHT BOTTOM --name confirm
 ```
-重新啟動控制器後，只有本局已發出投降且符合該按鈕範本才會點確認。未提供確認畫面時不會猜座標。
+到了投降時間後，出現確認視窗就會點 ✓（不論投降是控制器或你手動按的），每局只點一次；投降時間前出現的確認視窗不會處理。未提供確認畫面時不會猜座標。
 
 launch 也可填完整的 Windows 命令列。JSON 字串中的路徑引號與反斜線需跳脫。
 
